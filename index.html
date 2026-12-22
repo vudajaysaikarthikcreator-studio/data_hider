@@ -207,12 +207,13 @@ details .inner{display:flex;flex-direction:column;gap:16px;padding-bottom:16px}
         <div class="row" style="justify-content:space-between"><span class="lbl">Files</span><button class="btn ghost sm" type="button" id="zipAll">Save all as ZIP</button></div>
         <div class="items" id="xFiles"></div>
       </div>
+      <div id="xRebuild" class="field-group" hidden></div>
       <div id="xSaveNote" role="status" class="note" hidden></div>
       <button class="btn ghost sm" type="button" id="clearX" style="align-self:flex-start">Clear results from screen</button>
     </div>
   </section>
 
-  <p class="foot">AES-256-GCM with a key made from your password by PBKDF2-SHA-256 (600,000 rounds). Your data is compressed first and checked after encrypting. The data is encrypted, not invisible: the file grows, and a scan can show that extra data is present. A lost password cannot be recovered.</p>
+  <p class="foot">AES-256-GCM with a key made from your password by PBKDF2-SHA-256 (600,000 rounds). Your data is compressed first and checked after encrypting. The saved file keeps its original name and contains no readable tag or marker. The data is encrypted, not invisible: the file grows, and a careful scan can notice the extra bytes. A lost password cannot be recovered.</p>
   <p class="foot copy">&copy; <span id="year">2026</span> Universal File Data Hider Pro. All rights reserved.</p>
 </div>
 
@@ -479,6 +480,27 @@ function validateHide(){
   if(p!==$("pwd2").value)return "The two passwords do not match.";
   return null;
 }
+const ITER5=600000;
+/* carrier | salt | iv | cipher | length. No marker anywhere; the length is XORed with the cipher's last 8 bytes so it looks random. */
+async function sealTagless(carrier,pwd,real,progress){
+  const junk=[];
+  try{
+    let body=real,gz=0;
+    if(hasStreams){const z=await pipe(real,new CompressionStream("gzip"));if(z.length<real.length){body=z;gz=F_GZ;junk.push(z)}}
+    const plain=new Uint8Array(body.length+1);plain[0]=gz;plain.set(body,1);junk.push(plain);
+    progress("Deriving key ("+ITER5.toLocaleString()+" rounds) and encrypting...");await tick();
+    const salt=crypto.getRandomValues(new Uint8Array(16)),iv=crypto.getRandomValues(new Uint8Array(12));
+    const key=await deriveKey(pwd,null,salt,ITER5);
+    const c=new Uint8Array(await crypto.subtle.encrypt({name:"AES-GCM",iv},key,plain));
+    progress("Verifying...");await tick();
+    const back=new Uint8Array(await crypto.subtle.decrypt({name:"AES-GCM",iv},key,c));
+    const okLen=back.length===plain.length;back.fill(0);
+    if(!okLen)throw new Error("Self-check failed. Nothing was saved.");
+    const tail=new Uint8Array(8);new DataView(tail.buffer).setBigUint64(0,BigInt(16+12+c.length));
+    for(let i=0;i<8;i++)tail[i]^=c[c.length-8+i];
+    return {blob:new Blob([carrier,salt,iv,c,tail],{type:carrier.type||"application/octet-stream"}),gz};
+  }finally{junk.forEach(b=>b.fill(0))}
+}
 async function hideData(){
   if(state.busy)return;
   const st=$("hideStatus"),err=validateHide();
@@ -486,58 +508,15 @@ async function hideData(){
   state.busy=true;$("hideBtn").disabled=true;hideEl($("hideResult"));state.result=null;
   const wipeList=[];
   try{
-    const carrier=state.carrier,pwd=$("pwd").value,iter=600000;
+    const carrier=state.carrier,pwd=$("pwd").value;
     say(st,"Reading files...");await tick();
     const files=[];
     for(const f of state.secrets){const d=new Uint8Array(await f.arrayBuffer());files.push({name:f.name,type:f.type,data:d});wipeList.push(d)}
-    const decoy=false;
     const real=buildPayload($("msg").value,files);wipeList.push(real);
-    const rawSize=real.length;
-    const plains=[real];
-    if(decoy){const d=buildPayload($("dmsg").value,[]);wipeList.push(d);plains.push(d)}
-    let flags=0,bodies=plains;
-    if(hasStreams){
-      const zs=[];for(const x of plains)zs.push(await pipe(x,new CompressionStream("gzip")));
-      if(zs.every((z,i)=>z.length<plains[i].length)){bodies=zs;flags|=F_GZ;zs.forEach(z=>wipeList.push(z))}
-    }
-    if(decoy){
-      const total=Math.ceil((Math.max(...bodies.map(x=>x.length))+4)/PAD_BLOCK)*PAD_BLOCK;
-      bodies=bodies.map(x=>{const q=addPadding(x,total);wipeList.push(q);return q});flags|=F_PAD;
-    }
-    
-    let keyHash=null;
-    const pwds=[pwd];
-    const head=new Uint8Array(START4.length+HEAD4),dv=new DataView(head.buffer),o=START4.length;
-    head.set(START4,0);head[o]=4;head[o+1]=flags;dv.setUint32(o+2,iter);
-    const aad=head.slice(o,o+6);
-    const order=decoy?((crypto.getRandomValues(new Uint8Array(1))[0]&1)?[1,0]:[0,1]):[0];
-    const sealed=[];
-    for(const idx of order){
-      say(st,"Deriving key ("+iter.toLocaleString()+" rounds) and encrypting"+(order.length>1?" slot "+(sealed.length+1)+" of 2":"")+"...");await tick();
-      const salt=crypto.getRandomValues(new Uint8Array(16)),iv=crypto.getRandomValues(new Uint8Array(12));
-      const key=await deriveKey(pwds[idx],keyHash,salt,iter);
-      const c=new Uint8Array(await crypto.subtle.encrypt({name:"AES-GCM",iv,additionalData:aad},key,bodies[idx]));
-      const back=new Uint8Array(await crypto.subtle.decrypt({name:"AES-GCM",iv,additionalData:aad},key,c));
-      const okLen=back.length===bodies[idx].length;back.fill(0);
-      if(!okLen)throw new Error("Self-check failed. Nothing was saved.");
-      sealed.push({salt,iv,c});
-    }
-    head.set(sealed[0].salt,o+6);head.set(sealed[0].iv,o+22);
-    let cipher;
-    if(!decoy)cipher=sealed[0].c;
-    else{
-      const c0=sealed[0].c,s1=sealed[1];
-      cipher=new Uint8Array(4+c0.length+28+s1.c.length);
-      new DataView(cipher.buffer).setUint32(0,c0.length);cipher.set(c0,4);
-      cipher.set(s1.salt,4+c0.length);cipher.set(s1.iv,4+c0.length+16);cipher.set(s1.c,4+c0.length+28);
-    }
-    dv.setBigUint64(o+34,BigInt(cipher.length));
-    const trailer=new Uint8Array(16),tv=new DataView(trailer.buffer);
-    tv.setBigUint64(0,BigInt(head.length+cipher.length));trailer.set(END4,8);
-    const blob=new Blob([carrier,head,cipher,trailer],{type:carrier.type||"application/octet-stream"});
-    state.result={blob,name:safeName(carrier.name)};
+    const sealed=await sealTagless(carrier,pwd,real,m=>say(st,m));
+    state.result={blob:sealed.blob,name:safeName(carrier.name)};
     hideEl(st);
-    renderHideResult(carrier,rawSize,flags);
+    renderHideResult(carrier,real.length,sealed.gz);
   }catch(e){
     say(st,"Could not hide the data: "+(e&&e.message||e)+" Very large files can exceed browser memory.","bad");
   }finally{
@@ -569,6 +548,7 @@ function renderHideResult(carrier,rawSize,flags){
 /* ---------- EXTRACT ---------- */
 async function pickX(file){
   const mine=state.scanId=(state.scanId||0)+1;
+  state.rebuild=null;
   state.xfile=file;state.info=null;state.extracted=null;
   hideEl($("xResult"));hideEl($("xStatus"));
   setDrop("xDrop",file.name+" · "+fmt(file.size));
@@ -592,8 +572,33 @@ async function pickX(file){
       if(info.flags&F_KEY){bits.push("key file required");$("xKeyBox").hidden=false;$("xKeyBox").open=true}
       if(info.flags&F_PAD)bits.push("size hidden");
       say(scan,"Hidden data found. "+bits.join(" · "),"ok");
-    }else say(scan,"No hidden data was found in this file. If it was sent through WhatsApp, Telegram, Instagram or a similar app as a photo or video, the app recompressed it and the hidden data is gone. Ask the sender to send the original again as a Document (file) or as the ZIP."+(file.size>256*1024*1024?" Files over 256 MB are only checked for the newest format.":""),"warn");
+    }else say(scan,"No visible tag found. Files made with the newest version carry no tag at all, so the only way to check is to enter the password below and press Decrypt and extract. If nothing opens, the password is wrong, or an app such as WhatsApp recompressed the file. Ask for the original as a Document or ZIP.","");
   }catch(e){say(scan,"Could not scan the file: "+(e&&e.message||e),"bad")}
+}
+async function tryTagless(file,pwd){
+  const n=file.size;if(n<8+45)return null;
+  const tail=new Uint8Array(await file.slice(n-16,n).arrayBuffer());
+  const lb=new Uint8Array(8);for(let i=0;i<8;i++)lb[i]=tail[i]^tail[8+i];
+  const L=Number(new DataView(lb.buffer).getBigUint64(0));
+  if(!(L>=45&&L<=n-8))return null;
+  const blk=new Uint8Array(await file.slice(n-8-L,n-8).arrayBuffer());
+  const key=await deriveKey(pwd,null,blk.subarray(0,16),ITER5);
+  let plain;
+  try{plain=new Uint8Array(await crypto.subtle.decrypt({name:"AES-GCM",iv:blk.subarray(16,28)},key,blk.subarray(28)))}catch(_){return null}
+  let body=plain.subarray(1);
+  if(plain[0]&F_GZ){if(!hasStreams)throw new Error("This browser cannot unpack compressed data.");body=await pipe(body,new DecompressionStream("gzip"))}
+  return parsePayload(body);
+}
+async function openTagless(pwd,st){
+  const list=[state.xfile];
+  const ents=await zipEntries(state.xfile).catch(()=>[]);
+  for(const ent of ents.slice(0,5)){try{list.push(await zipFile(state.xfile,ent))}catch(_){}}
+  for(const f of list){
+    say(st,"Deriving key ("+ITER5.toLocaleString()+" rounds)...");await tick();
+    const got=await tryTagless(f,pwd);
+    if(got)return got;
+  }
+  return null;
 }
 async function extractData(){
   if(state.busy)return;
@@ -605,7 +610,12 @@ async function extractData(){
   try{
     say(st,"Reading file...");await tick();
     const info=state.info||await inspect(state.xfile);
-    if(!info){say(st,"This file has no hidden data from this tool.","bad");return}
+    if(!info){
+      const got=await openTagless(pwd,st);
+      if(got){hideEl(st);state.extracted=got;renderExtracted()}
+      else say(st,"Nothing opened. The password may be wrong, the file may hold no hidden data, or an app such as WhatsApp may have recompressed it. Ask the sender for the original as a Document or ZIP.","bad");
+      return;
+    }
     const data=new Uint8Array(await state.xfile.arrayBuffer());
     let payload;
     if(info.v===4){
@@ -650,14 +660,34 @@ async function extractData(){
       const j=JSON.parse(dec.decode(plain));
       payload={message:j.message||"",files:(j.files||[]).map(f=>({name:f.name,type:f.type||"",data:new Uint8Array(f.data)}))};
     }
+    state.rebuild=(info.v===4&&(info.flags&F_DECOY))?null:{blob:state.xfile.slice(0,info.start),name:state.xfile.name.replace(/^hidden_/i,""),pwd,hadKey:info.v===4&&!!(info.flags&F_KEY),v:info.v};
     hideEl(st);state.extracted=payload;renderExtracted();
   }catch(e){
     const bad=e&&e.name==="OperationError";
     say(st,bad?"Wrong password"+(state.info&&(state.info.flags&F_KEY)?" or key file":"")+", or the file was changed after the data was hidden.":(e&&e.message)||"Could not extract the data.","bad");
   }finally{state.busy=false;$("extractBtn").disabled=false}
 }
+async function rebuildClean(){
+  const r=state.rebuild,p=state.extracted,st=$("xSaveNote");
+  if(!r||!p||state.busy)return;
+  state.busy=true;
+  const junk=[];
+  try{
+    say(st,"Rebuilding without the tag...");await tick();
+    const real=buildPayload(p.message,p.files.map(f=>({name:f.name,type:f.type,data:f.data})));junk.push(real);
+    const sealed=await sealTagless(r.blob,r.pwd,real,m=>say(st,m));
+    await saveFile(r.name||"file",sealed.blob,st);
+  }catch(e){say(st,"Could not rebuild the file: "+(e&&e.message||e),"bad")}
+  finally{junk.forEach(b=>b.fill(0));state.busy=false}
+}
 function renderExtracted(){
   const p=state.extracted;
+  const rb=$("xRebuild");
+  if(state.rebuild){
+    rb.hidden=false;
+    rb.replaceChildren(h("div",{class:"note warn"},"This file was made with an older version and still contains a readable tag. Save a clean copy to remove it."+(state.rebuild.hadKey?" The clean copy opens with the password alone, without the key file.":"")),
+      h("button",{class:"btn",type:"button",onclick:rebuildClean},"Save a copy without the tag"));
+  }else rb.hidden=true;
   $("xResult").hidden=false;hideEl($("xSaveNote"));
   $("xMsgWrap").hidden=!p.message;$("xMsg").textContent=p.message;
   $("xFilesWrap").hidden=!p.files.length;
@@ -685,12 +715,12 @@ function hasSensitive(){
 }
 function wipe(){
   if(state.extracted)state.extracted.files.forEach(f=>f.data.fill(0));
-  Object.assign(state,{carrier:null,secrets:[],result:null,xfile:null,xkey:null,info:null,extracted:null});
+  Object.assign(state,{carrier:null,secrets:[],result:null,xfile:null,xkey:null,info:null,extracted:null,rebuild:null});
   ["msg","pwd","pwd2","xpwd"].forEach(id=>$(id).value="");
   ["pwd","pwd2","xpwd"].forEach(id=>$(id).type="password");$("togglePwd").textContent="Show";$("toggleXPwd").textContent="Show";
   ["carrierDrop","xDrop","xKeyDrop"].forEach(id=>setDrop(id,null));
   renderSecrets();$("xKeyBox").hidden=true;
-  ["hideResult","hideStatus","xResult","xStatus","xScan","carrierHint"].forEach(id=>hideEl($(id)));
+  ["hideResult","hideStatus","xResult","xStatus","xScan","carrierHint","xRebuild"].forEach(id=>hideEl($(id)));
   $("xMsg").textContent="";$("xFiles").replaceChildren();
   $("meter").dataset.lv=0;$("meterLabel").textContent="Enter a password";
 }
@@ -731,7 +761,7 @@ $("copyMsg").addEventListener("click",async e=>{
 $("zipAll").addEventListener("click",zipAll);
 $("clearX").addEventListener("click",()=>{
   if(state.extracted)state.extracted.files.forEach(f=>f.data.fill(0));
-  state.extracted=null;$("xpwd").value="";$("xMsg").textContent="";$("xFiles").replaceChildren();hideEl($("xResult"));
+  state.extracted=null;state.rebuild=null;$("xpwd").value="";$("xMsg").textContent="";$("xFiles").replaceChildren();hideEl($("xResult"));
   say($("banner"),"Results were cleared from the screen. Anything you already saved is untouched.","ok");
 });
 $("pwd2").addEventListener("keydown",e=>{if(e.key==="Enter")hideData()});
