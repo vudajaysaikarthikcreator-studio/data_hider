@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Universal File Data Hider Pro</title>
-<meta name="claude:search" content="A simple private browser tool that encrypts text and files with AES-256-GCM and hides them inside any carrier file such as an image, PDF or video. Optional key file, decoy password, size padding, compression, verify-after-hiding and auto-clear. Hide and extract with a password; nothing is uploaded. Also known as a file vault or steganography tool.">
+<meta name="claude:search" content="A simple private browser tool that encrypts text and files with AES-256-GCM and hides them inside any carrier file such as an image, PDF or video. Verifies its own result before you save it. Hide and extract with a password; nothing is uploaded. Also known as a file vault or steganography tool.">
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -156,40 +156,6 @@ details .inner{display:flex;flex-direction:column;gap:16px;padding-bottom:16px}
       <input class="input" type="password" id="pwd2" autocomplete="new-password">
     </div>
 
-    <details>
-      <summary>Security options</summary>
-      <div class="inner">
-        <div class="field-group">
-          <span class="lbl">Key file <span class="opt">(second factor, optional)</span></span>
-          <label class="drop" id="keyDrop">
-            <b>Choose or drop any file</b><span data-default="Unlocking will need both the password and this exact file.">Unlocking will need both the password and this exact file.</span>
-            <input type="file" id="keyfile" aria-label="Key file">
-          </label>
-          <button class="btn ghost sm" type="button" id="keyRemove" hidden style="align-self:flex-start">Remove key file</button>
-        </div>
-        <div class="field-group">
-          <label class="lbl" for="kdf">Guessing resistance</label>
-          <select class="input" id="kdf">
-            <option value="300000">Standard (300,000 rounds)</option>
-            <option value="600000" selected>Strong (600,000 rounds)</option>
-            <option value="1200000">Maximum (1,200,000 rounds)</option>
-          </select>
-          <span class="hint">More rounds make password guessing slower for an attacker, and add a moment for you.</span>
-        </div>
-        <label class="check"><input type="checkbox" id="pad"><div><b>Hide the exact size</b><span>Pads the hidden data up to a multiple of 64 KB so its real size cannot be read.</span></div></label>
-        <label class="check"><input type="checkbox" id="compress" checked><div><b>Compress first</b><span>Makes text and documents smaller before encryption.</span></div></label>
-        <label class="check"><input type="checkbox" id="autoclear" checked><div><b>Auto-clear after 2 minutes idle</b><span>Wipes passwords, text, files and results from this page when you stop using it.</span></div></label>
-        <label class="check"><input type="checkbox" id="decoyOn"><div><b>Add a decoy password</b><span>A second password opens harmless text instead of your real data. If you are ever forced to unlock the file, give the decoy. The file does not reveal which password is the real one.</span></div></label>
-        <div id="decoyBox" class="field-group" hidden>
-          <label class="lbl" for="dpwd">Decoy password</label>
-          <input class="input" type="password" id="dpwd" autocomplete="new-password" placeholder="Must differ from the main password">
-          <label class="lbl" for="dmsg" style="margin-top:8px">Decoy text</label>
-          <textarea class="input" id="dmsg" placeholder="Believable text that the decoy password will reveal"></textarea>
-          <span class="hint">Use a different password from any you use elsewhere. The decoy also needs the key file if you add one.</span>
-        </div>
-      </div>
-    </details>
-
     <button class="btn" id="hideBtn" type="button">Encrypt and hide</button>
     <div id="hideStatus" role="status" class="note" hidden></div>
     <div id="hideResult" class="field-group" hidden></div>
@@ -219,11 +185,11 @@ details .inner{display:flex;flex-direction:column;gap:16px;padding-bottom:16px}
       </div>
     </div>
 
-    <details id="xKeyBox">
-      <summary>Key file</summary>
+    <details id="xKeyBox" hidden>
+      <summary>This file needs a key file</summary>
       <div class="inner">
         <label class="drop" id="xKeyDrop">
-          <b>Choose or drop the key file</b><span data-default="Only needed if one was used when hiding.">Only needed if one was used when hiding.</span>
+          <b>Choose or drop the key file</b><span data-default="This file was made with a key file in an earlier version.">This file was made with a key file in an earlier version.</span>
           <input type="file" id="xkeyfile" aria-label="Key file">
         </label>
       </div>
@@ -246,7 +212,7 @@ details .inner{display:flex;flex-direction:column;gap:16px;padding-bottom:16px}
     </div>
   </section>
 
-  <p class="foot">AES-256-GCM with a key made from your password (and key file) by PBKDF2-SHA-256. The header is tamper-checked. An optional decoy password can open harmless text instead. The data is encrypted, not invisible: the file grows, and a scan can show that extra data is present. A lost password cannot be recovered.</p>
+  <p class="foot">AES-256-GCM with a key made from your password by PBKDF2-SHA-256 (600,000 rounds). Your data is compressed first and checked after encrypting. The data is encrypted, not invisible: the file grows, and a scan can show that extra data is present. A lost password cannot be recovered.</p>
   <p class="foot copy">&copy; <span id="year">2026</span> Universal File Data Hider Pro. All rights reserved.</p>
 </div>
 
@@ -258,7 +224,7 @@ const START4=enc.encode("__UFDH_V4__"),END4=enc.encode("UFDH4END"),START3=enc.en
 const HEAD4=42; /* version, flags, iterations, salt, iv, cipher length */
 const F_GZ=1,F_PAD=2,F_KEY=4,F_DECOY=8,PAD_BLOCK=65536,IDLE_MS=120000;
 const COMMON=new Set(["password","password1","password12","password123","1234567890","12345678","123456789","qwertyuiop","qwerty123","iloveyou1","letmein123","welcome123","admin12345","abc1234567","1q2w3e4r5t","changeme123","passw0rd123"]);
-const state={tab:"hide",carrier:null,secrets:[],keyfile:null,result:null,xfile:null,xkey:null,info:null,extracted:null,busy:false};
+const state={tab:"hide",carrier:null,secrets:[],result:null,xfile:null,xkey:null,info:null,extracted:null,busy:false};
 let dl=null; /* downloads capability, when this view grants it */
 
 /* ---------- helpers ---------- */
@@ -436,6 +402,34 @@ function makeZip(entries){
   return new Blob([...parts,...central,end.buffer],{type:"application/zip"});
 }
 
+/* ---------- ZIP reader (files this tool or a phone made) ---------- */
+async function zipEntries(file){
+  const n=file.size;if(n<22||n>512*1024*1024)return [];
+  const head=new Uint8Array(await file.slice(0,4).arrayBuffer());
+  if(!(head[0]===0x50&&head[1]===0x4b&&head[2]===3&&head[3]===4))return [];
+  const tailLen=Math.min(n,66000),tail=new Uint8Array(await file.slice(n-tailLen).arrayBuffer());
+  const tv=new DataView(tail.buffer);let e=-1;
+  for(let i=tailLen-22;i>=0;i--)if(tv.getUint32(i,true)===0x06054b50){e=i;break}
+  if(e<0)return [];
+  const count=tv.getUint16(e+10,true);let cd=tv.getUint32(e+16,true);
+  const cdBytes=new Uint8Array(await file.slice(cd,n).arrayBuffer()),cv=new DataView(cdBytes.buffer);
+  const out=[];let o=0;
+  for(let i=0;i<count&&o+46<=cdBytes.length&&cv.getUint32(o,true)===0x02014b50;i++){
+    const method=cv.getUint16(o+10,true),csize=cv.getUint32(o+20,true),nl=cv.getUint16(o+28,true),el=cv.getUint16(o+30,true),cl=cv.getUint16(o+32,true),lo=cv.getUint32(o+42,true);
+    const name=dec.decode(cdBytes.subarray(o+46,o+46+nl));
+    out.push({name,method,csize,lo});o+=46+nl+el+cl;
+  }
+  return out;
+}
+async function zipFile(file,ent){
+  const lh=new DataView(await file.slice(ent.lo,ent.lo+30).arrayBuffer());
+  const start=ent.lo+30+lh.getUint16(26,true)+lh.getUint16(28,true);
+  let blob=file.slice(start,start+ent.csize);
+  if(ent.method===8)blob=await new Response(blob.stream().pipeThrough(new DecompressionStream("deflate-raw"))).blob();
+  else if(ent.method!==0)throw new Error("unsupported zip method");
+  return new File([blob],ent.name.split("/").pop()||"file");
+}
+
 /* ---------- saving ---------- */
 const SAVE_ERR={
   rejected_extension:"This view can only save common file types (images, PDF, video, ZIP, text, CSV, JSON, Office files). Use a carrier with one of those extensions, or save extracted files in the ZIP.",
@@ -474,25 +468,15 @@ function renderSecrets(){
     h("button",{class:"btn ghost sm",type:"button","aria-label":"Remove "+f.name,onclick:()=>{state.secrets.splice(i,1);state.result=null;renderSecrets()}},"Remove"))));
   setDrop("secretDrop",state.secrets.length?state.secrets.length+" file"+(state.secrets.length>1?"s":"")+" · "+fmt(state.secrets.reduce((s,f)=>s+f.size,0))+". Add more if you like.":null);
 }
-function pickKey(file){
-  state.keyfile=file;setDrop("keyDrop",file.name+" · "+fmt(file.size));$("keyRemove").hidden=false;
-}
 function validateHide(){
   if(!state.carrier)return "Choose a carrier file first.";
   const total=state.carrier.size+state.secrets.reduce((a,f)=>a+f.size,0);
   if(total>1024*1024*1024)return "These files add up to "+fmt(total)+". Browsers run out of memory above about 1 GB, so use smaller files.";
   if(!$("msg").value&&!state.secrets.length)return "Add a secret message or at least one file to hide.";
-  const p=$("pwd").value,min=state.keyfile?8:10;
-  if(p.length<min)return "Use a password of at least "+min+" characters"+(state.keyfile?".":", or add a key file to allow 8.");
+  const p=$("pwd").value;
+  if(p.length<10)return "Use a password of at least 10 characters, or press Generate.";
   if(COMMON.has(p.toLowerCase()))return "That password is too common. Pick another or press Generate.";
   if(p!==$("pwd2").value)return "The two passwords do not match.";
-  if($("decoyOn").checked){
-    const d=$("dpwd").value;
-    if(d.length<min)return "The decoy password needs at least "+min+" characters.";
-    if(d===p)return "The decoy password must differ from the main password.";
-    if(COMMON.has(d.toLowerCase()))return "The decoy password is too common. Pick another.";
-    if(!$("dmsg").value.trim())return "Write the decoy text that the decoy password will reveal.";
-  }
   return null;
 }
 async function hideData(){
@@ -502,28 +486,27 @@ async function hideData(){
   state.busy=true;$("hideBtn").disabled=true;hideEl($("hideResult"));state.result=null;
   const wipeList=[];
   try{
-    const carrier=state.carrier,pwd=$("pwd").value,iter=parseInt($("kdf").value,10);
+    const carrier=state.carrier,pwd=$("pwd").value,iter=600000;
     say(st,"Reading files...");await tick();
     const files=[];
     for(const f of state.secrets){const d=new Uint8Array(await f.arrayBuffer());files.push({name:f.name,type:f.type,data:d});wipeList.push(d)}
-    const decoy=$("decoyOn").checked;
+    const decoy=false;
     const real=buildPayload($("msg").value,files);wipeList.push(real);
     const rawSize=real.length;
     const plains=[real];
     if(decoy){const d=buildPayload($("dmsg").value,[]);wipeList.push(d);plains.push(d)}
     let flags=0,bodies=plains;
-    if($("compress").checked&&hasStreams){
+    if(hasStreams){
       const zs=[];for(const x of plains)zs.push(await pipe(x,new CompressionStream("gzip")));
       if(zs.every((z,i)=>z.length<plains[i].length)){bodies=zs;flags|=F_GZ;zs.forEach(z=>wipeList.push(z))}
     }
-    if($("pad").checked||decoy){
+    if(decoy){
       const total=Math.ceil((Math.max(...bodies.map(x=>x.length))+4)/PAD_BLOCK)*PAD_BLOCK;
       bodies=bodies.map(x=>{const q=addPadding(x,total);wipeList.push(q);return q});flags|=F_PAD;
     }
-    if(decoy)flags|=F_DECOY;
+    
     let keyHash=null;
-    if(state.keyfile){keyHash=await fileHash(state.keyfile);flags|=F_KEY}
-    const pwds=[pwd];if(decoy)pwds.push($("dpwd").value);
+    const pwds=[pwd];
     const head=new Uint8Array(START4.length+HEAD4),dv=new DataView(head.buffer),o=START4.length;
     head.set(START4,0);head[o]=4;head[o+1]=flags;dv.setUint32(o+2,iter);
     const aad=head.slice(o,o+6);
@@ -569,7 +552,13 @@ function renderHideResult(carrier,rawSize,flags){
   if(flags&F_KEY)on.push("key file");if(flags&F_DECOY)on.push("decoy added");if(flags&F_PAD)on.push("size hidden");if(flags&F_GZ)on.push("compressed");
   box.replaceChildren(
     h("div",{class:"note ok"},"Done and verified. "+fmt(rawSize)+" hidden inside "+carrier.name+". Output is "+fmt(r.blob.size)+(on.length?" ("+on.join(", ")+")":"")+"."),
-    h("div",{class:"row"},h("button",{class:"btn",type:"button",onclick:()=>saveFile(r.name,r.blob,note)},"Save "+r.name)),
+    h("div",{class:"row"},
+      h("button",{class:"btn",type:"button",onclick:()=>saveFile(r.name,r.blob,note)},"Save "+r.name),
+      h("button",{class:"btn ghost",type:"button",onclick:async()=>{
+        const data=new Uint8Array(await r.blob.arrayBuffer());
+        await saveFile(r.name.replace(/\.[^.]*$/,"")+".zip",makeZip([{name:r.name,data}]),note);
+      }},"Save as ZIP for sharing")),
+    h("div",{class:"note warn"},"Sharing by WhatsApp, Telegram, Instagram or email? Do not send it as a photo or video. Those apps recompress pictures and videos and destroy the hidden data. Send the ZIP, or choose Document or File when attaching."),
     note,hash,
     h("div",{class:"hint"},"Open the saved file once to confirm it still looks right. Keep the password"+(flags&F_KEY?" and the key file":"")+" safe: there is no recovery.")
   );
@@ -579,20 +568,31 @@ function renderHideResult(carrier,rawSize,flags){
 
 /* ---------- EXTRACT ---------- */
 async function pickX(file){
+  const mine=state.scanId=(state.scanId||0)+1;
   state.xfile=file;state.info=null;state.extracted=null;
   hideEl($("xResult"));hideEl($("xStatus"));
   setDrop("xDrop",file.name+" · "+fmt(file.size));
+  $("xKeyBox").hidden=true;state.xkey=null;setDrop("xKeyDrop",null);
   const scan=$("xScan");say(scan,"Scanning...");
   try{
-    const info=await inspect(file);
-    if(state.xfile!==file)return;
+    let info=await inspect(file);
+    if(!info){
+      const ents=await zipEntries(file).catch(()=>[]);
+      for(const ent of ents){
+        try{
+          const inner=await zipFile(file,ent),ii=await inspect(inner);
+          if(ii){info=ii;state.xfile=inner;setDrop("xDrop",file.name+" > "+inner.name+" · "+fmt(inner.size));break}
+        }catch(_){}
+      }
+    }
+    if(state.scanId!==mine)return;
     state.info=info;
     if(info){
       const bits=info.v===4?[info.iter.toLocaleString()+" key rounds",fmt(info.cLen)+" encrypted"]:["older format",fmt(Math.max(info.cLen,0))+" encrypted"];
-      if(info.flags&F_KEY){bits.push("key file required");$("xKeyBox").open=true}
+      if(info.flags&F_KEY){bits.push("key file required");$("xKeyBox").hidden=false;$("xKeyBox").open=true}
       if(info.flags&F_PAD)bits.push("size hidden");
       say(scan,"Hidden data found. "+bits.join(" · "),"ok");
-    }else say(scan,"No hidden data from this tool was found in this file."+(file.size>256*1024*1024?" Files over 256 MB are only checked for the newest format.":""),"warn");
+    }else say(scan,"No hidden data was found in this file. If it was sent through WhatsApp, Telegram, Instagram or a similar app as a photo or video, the app recompressed it and the hidden data is gone. Ask the sender to send the original again as a Document (file) or as the ZIP."+(file.size>256*1024*1024?" Files over 256 MB are only checked for the newest format.":""),"warn");
   }catch(e){say(scan,"Could not scan the file: "+(e&&e.message||e),"bad")}
 }
 async function extractData(){
@@ -681,29 +681,19 @@ function zipAll(){
 
 /* ---------- clearing and auto-lock ---------- */
 function hasSensitive(){
-  return !!($("msg").value||$("pwd").value||$("pwd2").value||$("xpwd").value||$("dpwd").value||$("dmsg").value||state.secrets.length||state.result||state.extracted||state.keyfile||state.xkey);
+  return !!($("msg").value||$("pwd").value||$("pwd2").value||$("xpwd").value||state.secrets.length||state.result||state.extracted||state.xkey);
 }
 function wipe(){
   if(state.extracted)state.extracted.files.forEach(f=>f.data.fill(0));
-  Object.assign(state,{carrier:null,secrets:[],keyfile:null,result:null,xfile:null,xkey:null,info:null,extracted:null});
-  ["msg","pwd","pwd2","xpwd","dpwd","dmsg"].forEach(id=>$(id).value="");
+  Object.assign(state,{carrier:null,secrets:[],result:null,xfile:null,xkey:null,info:null,extracted:null});
+  ["msg","pwd","pwd2","xpwd"].forEach(id=>$(id).value="");
   ["pwd","pwd2","xpwd"].forEach(id=>$(id).type="password");$("togglePwd").textContent="Show";$("toggleXPwd").textContent="Show";
-  ["carrierDrop","keyDrop","xDrop","xKeyDrop"].forEach(id=>setDrop(id,null));
-  renderSecrets();$("keyRemove").hidden=true;
+  ["carrierDrop","xDrop","xKeyDrop"].forEach(id=>setDrop(id,null));
+  renderSecrets();$("xKeyBox").hidden=true;
   ["hideResult","hideStatus","xResult","xStatus","xScan","carrierHint"].forEach(id=>hideEl($(id)));
   $("xMsg").textContent="";$("xFiles").replaceChildren();
   $("meter").dataset.lv=0;$("meterLabel").textContent="Enter a password";
 }
-let lastActive=Date.now();
-["pointerdown","keydown","input"].forEach(ev=>addEventListener(ev,()=>{lastActive=Date.now()},true));
-function idleCheck(){
-  if($("autoclear").checked&&hasSensitive()&&!state.busy&&Date.now()-lastActive>IDLE_MS){
-    wipe();say($("banner"),"Cleared after 2 minutes of inactivity. Passwords, text, files and results were removed from this page.","warn");
-  }
-}
-setInterval(idleCheck,5000);
-document.addEventListener("visibilitychange",()=>{if(!document.hidden)idleCheck()});
-
 /* ---------- wiring ---------- */
 function route(){
   const t=location.hash==="#extract"?"extract":"hide";state.tab=t;
@@ -717,11 +707,8 @@ document.querySelectorAll("[role=tab]").forEach(b=>{
 addEventListener("hashchange",route);
 setupDrop($("carrierDrop"),$("carrier"),fs=>pickCarrier(fs[0]));
 setupDrop($("secretDrop"),$("secretFiles"),fs=>{state.secrets.push(...fs);state.result=null;hideEl($("hideResult"));renderSecrets()});
-setupDrop($("keyDrop"),$("keyfile"),fs=>pickKey(fs[0]));
 setupDrop($("xDrop"),$("xCarrier"),fs=>pickX(fs[0]));
 setupDrop($("xKeyDrop"),$("xkeyfile"),fs=>{state.xkey=fs[0];setDrop("xKeyDrop",fs[0].name+" · "+fmt(fs[0].size))});
-$("decoyOn").addEventListener("change",()=>{$("decoyBox").hidden=!$("decoyOn").checked});
-$("keyRemove").addEventListener("click",()=>{state.keyfile=null;setDrop("keyDrop",null);$("keyRemove").hidden=true});
 $("pwd").addEventListener("input",()=>{const s=strength($("pwd").value);$("meter").dataset.lv=s.lv;$("meterLabel").textContent=s.label});
 function bindToggle(btn,ids){btn.addEventListener("click",()=>{const s=btn.textContent==="Show";ids.forEach(i=>$(i).type=s?"text":"password");btn.textContent=s?"Hide":"Show"})}
 bindToggle($("togglePwd"),["pwd","pwd2"]);bindToggle($("toggleXPwd"),["xpwd"]);
@@ -751,7 +738,6 @@ $("pwd2").addEventListener("keydown",e=>{if(e.key==="Enter")hideData()});
 /* a file dropped outside a drop zone would make the browser open it and leave this page */
 ["dragover","drop"].forEach(ev=>addEventListener(ev,e=>{if(e.dataTransfer&&[...e.dataTransfer.types].includes("Files"))e.preventDefault()}));
 $("clearAll").addEventListener("click",()=>{wipe();say($("banner"),"Everything was cleared from this page.","ok")});
-if(!hasStreams){$("compress").checked=false;$("compress").disabled=true}
 $("year").textContent=new Date().getFullYear();
 route();
 if(window.claude&&window.claude.use){window.claude.use("downloads").then(d=>{dl=d}).catch(()=>{dl=null})}
