@@ -1,4 +1,8 @@
-<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Universal File Data Hider Pro</title>
 <meta name="claude:search" content="A simple private browser tool that encrypts text and files with AES-256-GCM and hides them inside any carrier file such as an image, PDF or video. Optional key file, decoy password, size padding, compression, verify-after-hiding and auto-clear. Hide and extract with a password; nothing is uploaded. Also known as a file vault or steganography tool.">
 <meta name="claude:viewport-fit-sides" content="cover">
@@ -27,6 +31,7 @@
   --ok:#5FD39B; --ok-bg:#133125; --warn:#F0B65A; --warn-bg:#3A2A0E; --bad:#FF8A80; --bad-bg:#3F1B19; color-scheme:dark;
 }
 *{box-sizing:border-box}
+[hidden]{display:none!important}
 body{background:var(--bg);color:var(--fg);font-family:var(--font);font-size:15px;line-height:1.55;
   padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:0 40px}
 .page{max-width:680px;margin-inline:auto}
@@ -84,11 +89,14 @@ details .inner{display:flex;flex-direction:column;gap:16px;padding-bottom:16px}
 .note.warn{background:var(--warn-bg);color:var(--warn);border-color:transparent}
 .hash{font-family:var(--mono);font-size:.74rem;color:var(--muted);overflow-wrap:anywhere}
 .msgbox{white-space:pre-wrap;overflow-wrap:anywhere;padding:12px 14px;border:1px solid var(--line);border-radius:9px;background:var(--field);max-height:240px;overflow:auto}
+.how{margin:0;padding:12px 16px 12px 34px;border-radius:10px;background:var(--field);border:1px solid var(--line);font-size:.9rem;display:flex;flex-direction:column;gap:2px}
 .foot{color:var(--muted);font-size:.8rem;margin-top:16px}
 .foot.copy{border-top:1px solid var(--line);padding-top:14px;margin-top:20px}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
 
+</head>
+<body>
 <div class="page">
   <header class="head">
     <h1>Universal File Data Hider Pro</h1>
@@ -102,12 +110,18 @@ details .inner{display:flex;flex-direction:column;gap:16px;padding-bottom:16px}
     </div>
     <button class="btn ghost sm" id="clearAll" type="button">Clear everything</button>
   </div>
-  <div id="banner" class="note" style="margin-bottom:14px" hidden></div>
+  <div id="banner" role="status" class="note" style="margin-bottom:14px" hidden></div>
 
   <!-- HIDE -->
   <section id="panel-hide" class="card" role="tabpanel" aria-labelledby="tab-hide">
+    <ol class="how">
+      <li>Choose the carrier file. This is the file your secret goes inside, for example a photo.</li>
+      <li>Type a secret message, add secret files, or do both.</li>
+      <li>Set a password, then press <b>Encrypt and hide</b>.</li>
+      <li>Press the <b>Save</b> button that appears. Keep the password safe.</li>
+    </ol>
     <div class="field-group">
-      <span class="lbl">Carrier file</span>
+      <span class="lbl">Step 1. Carrier file</span>
       <label class="drop" id="carrierDrop">
         <b>Choose or drop a file</b><span data-default="Any image, PDF, video or ZIP works well. It keeps opening normally.">Any image, PDF, video or ZIP works well. It keeps opening normally.</span>
         <input type="file" id="carrier" aria-label="Carrier file">
@@ -116,21 +130,21 @@ details .inner{display:flex;flex-direction:column;gap:16px;padding-bottom:16px}
     </div>
 
     <div class="field-group">
-      <label class="lbl" for="msg">Secret text <span class="opt">(optional)</span></label>
+      <label class="lbl" for="msg">Step 2. Secret text <span class="opt">(optional)</span></label>
       <textarea class="input" id="msg" placeholder="Type or paste the message to hide"></textarea>
     </div>
 
     <div class="field-group">
-      <span class="lbl">Secret files <span class="opt">(optional)</span></span>
+      <span class="lbl">Step 2. Secret files <span class="opt">(optional, one or many)</span></span>
       <label class="drop" id="secretDrop">
-        <b>Choose or drop files</b><span data-default="You can add several.">You can add several.</span>
+        <b>Choose or drop the files to hide</b><span data-default="Click here, pick one or more files. They appear in a list below.">Click here, pick one or more files. They appear in a list below.</span>
         <input type="file" id="secretFiles" multiple aria-label="Secret files">
       </label>
       <div class="items" id="secretList"></div>
     </div>
 
     <div class="field-group">
-      <label class="lbl" for="pwd">Password</label>
+      <label class="lbl" for="pwd">Step 3. Password</label>
       <div class="row">
         <input class="input" type="password" id="pwd" autocomplete="new-password" placeholder="At least 10 characters">
         <button class="btn ghost sm" type="button" id="togglePwd">Show</button>
@@ -177,23 +191,28 @@ details .inner{display:flex;flex-direction:column;gap:16px;padding-bottom:16px}
     </details>
 
     <button class="btn" id="hideBtn" type="button">Encrypt and hide</button>
-    <div id="hideStatus" class="note" hidden></div>
+    <div id="hideStatus" role="status" class="note" hidden></div>
     <div id="hideResult" class="field-group" hidden></div>
   </section>
 
   <!-- EXTRACT -->
   <section id="panel-extract" class="card" role="tabpanel" aria-labelledby="tab-extract" hidden>
+    <ol class="how">
+      <li>Choose the file you saved earlier (it starts with <b>hidden_</b>).</li>
+      <li>Enter the password. If you used a key file, add it under <b>Key file</b>.</li>
+      <li>Press <b>Decrypt and extract</b>, then save your message and files.</li>
+    </ol>
     <div class="field-group">
-      <span class="lbl">File with hidden data</span>
+      <span class="lbl">Step 1. File with hidden data</span>
       <label class="drop" id="xDrop">
         <b>Choose or drop a file</b><span data-default="It is scanned right away. No password needed for the scan.">It is scanned right away. No password needed for the scan.</span>
         <input type="file" id="xCarrier" aria-label="File with hidden data">
       </label>
-      <div id="xScan" class="note" hidden></div>
+      <div id="xScan" role="status" class="note" hidden></div>
     </div>
 
     <div class="field-group">
-      <label class="lbl" for="xpwd">Password</label>
+      <label class="lbl" for="xpwd">Step 2. Password</label>
       <div class="row">
         <input class="input" type="password" id="xpwd" autocomplete="current-password">
         <button class="btn ghost sm" type="button" id="toggleXPwd">Show</button>
@@ -211,7 +230,7 @@ details .inner{display:flex;flex-direction:column;gap:16px;padding-bottom:16px}
     </details>
 
     <button class="btn" id="extractBtn" type="button">Decrypt and extract</button>
-    <div id="xStatus" class="note" hidden></div>
+    <div id="xStatus" role="status" class="note" hidden></div>
 
     <div id="xResult" class="field-group" hidden>
       <div id="xMsgWrap" class="field-group" hidden>
@@ -222,7 +241,8 @@ details .inner{display:flex;flex-direction:column;gap:16px;padding-bottom:16px}
         <div class="row" style="justify-content:space-between"><span class="lbl">Files</span><button class="btn ghost sm" type="button" id="zipAll">Save all as ZIP</button></div>
         <div class="items" id="xFiles"></div>
       </div>
-      <div id="xSaveNote" class="note" hidden></div>
+      <div id="xSaveNote" role="status" class="note" hidden></div>
+      <button class="btn ghost sm" type="button" id="clearX" style="align-self:flex-start">Clear results from screen</button>
     </div>
   </section>
 
@@ -459,6 +479,8 @@ function pickKey(file){
 }
 function validateHide(){
   if(!state.carrier)return "Choose a carrier file first.";
+  const total=state.carrier.size+state.secrets.reduce((a,f)=>a+f.size,0);
+  if(total>1024*1024*1024)return "These files add up to "+fmt(total)+". Browsers run out of memory above about 1 GB, so use smaller files.";
   if(!$("msg").value&&!state.secrets.length)return "Add a secret message or at least one file to hide.";
   const p=$("pwd").value,min=state.keyfile?8:10;
   if(p.length<min)return "Use a password of at least "+min+" characters"+(state.keyfile?".":", or add a key file to allow 8.");
@@ -694,7 +716,7 @@ document.querySelectorAll("[role=tab]").forEach(b=>{
 });
 addEventListener("hashchange",route);
 setupDrop($("carrierDrop"),$("carrier"),fs=>pickCarrier(fs[0]));
-setupDrop($("secretDrop"),$("secretFiles"),fs=>{state.secrets.push(...fs);state.result=null;renderSecrets()});
+setupDrop($("secretDrop"),$("secretFiles"),fs=>{state.secrets.push(...fs);state.result=null;hideEl($("hideResult"));renderSecrets()});
 setupDrop($("keyDrop"),$("keyfile"),fs=>pickKey(fs[0]));
 setupDrop($("xDrop"),$("xCarrier"),fs=>pickX(fs[0]));
 setupDrop($("xKeyDrop"),$("xkeyfile"),fs=>{state.xkey=fs[0];setDrop("xKeyDrop",fs[0].name+" · "+fmt(fs[0].size))});
@@ -720,11 +742,19 @@ $("copyMsg").addEventListener("click",async e=>{
   setTimeout(()=>b.textContent=old,1800);
 });
 $("zipAll").addEventListener("click",zipAll);
+$("clearX").addEventListener("click",()=>{
+  if(state.extracted)state.extracted.files.forEach(f=>f.data.fill(0));
+  state.extracted=null;$("xpwd").value="";$("xMsg").textContent="";$("xFiles").replaceChildren();hideEl($("xResult"));
+  say($("banner"),"Results were cleared from the screen. Anything you already saved is untouched.","ok");
+});
+$("pwd2").addEventListener("keydown",e=>{if(e.key==="Enter")hideData()});
+/* a file dropped outside a drop zone would make the browser open it and leave this page */
+["dragover","drop"].forEach(ev=>addEventListener(ev,e=>{if(e.dataTransfer&&[...e.dataTransfer.types].includes("Files"))e.preventDefault()}));
 $("clearAll").addEventListener("click",()=>{wipe();say($("banner"),"Everything was cleared from this page.","ok")});
 if(!hasStreams){$("compress").checked=false;$("compress").disabled=true}
 $("year").textContent=new Date().getFullYear();
 route();
 if(window.claude&&window.claude.use){window.claude.use("downloads").then(d=>{dl=d}).catch(()=>{dl=null})}
 </script>
-
-</body></html>
+</body>
+</html>
