@@ -164,7 +164,7 @@ details .inner{display:flex;flex-direction:column;gap:16px;padding-bottom:16px}
   <!-- EXTRACT -->
   <section id="panel-extract" class="card" role="tabpanel" aria-labelledby="tab-extract" hidden>
     <ol class="how">
-      <li>Choose the file you saved earlier (it starts with <b>hidden_</b>).</li>
+      <li>Choose the file that holds the hidden data. It looks like any normal file, so pick the one you saved or received.</li>
       <li>Enter the password. If you used a key file, add it under <b>Key file</b>.</li>
       <li>Press <b>Decrypt and extract</b>, then save your message and files.</li>
     </ol>
@@ -535,7 +535,7 @@ async function hideData(){
     const trailer=new Uint8Array(16),tv=new DataView(trailer.buffer);
     tv.setBigUint64(0,BigInt(head.length+cipher.length));trailer.set(END4,8);
     const blob=new Blob([carrier,head,cipher,trailer],{type:carrier.type||"application/octet-stream"});
-    state.result={blob,name:"hidden_"+safeName(carrier.name)};
+    state.result={blob,name:safeName(carrier.name)};
     hideEl(st);
     renderHideResult(carrier,rawSize,flags);
   }catch(e){
@@ -560,7 +560,7 @@ function renderHideResult(carrier,rawSize,flags){
       }},"Save as ZIP for sharing")),
     h("div",{class:"note warn"},"Sharing by WhatsApp, Telegram, Instagram or email? Do not send it as a photo or video. Those apps recompress pictures and videos and destroy the hidden data. Send the ZIP, or choose Document or File when attaching."),
     note,hash,
-    h("div",{class:"hint"},"Open the saved file once to confirm it still looks right. Keep the password"+(flags&F_KEY?" and the key file":"")+" safe: there is no recovery.")
+    h("div",{class:"hint"},"The saved file keeps the same name as your original, so nothing about the name gives it away. If your device already has a file with that name it may add (1); keep track of which copy holds the secret. Open the saved file once to confirm it still looks right. Keep the password"+(flags&F_KEY?" and the key file":"")+" safe: there is no recovery.")
   );
   if(r.blob.size<200*1024*1024)sha256Hex(r.blob).then(x=>hash.textContent="SHA-256 "+x).catch(()=>{});
   if(!dl&&window.claude)say(note,"Saving is not available in this view. Open the artifact in claude.ai to save.","warn");
