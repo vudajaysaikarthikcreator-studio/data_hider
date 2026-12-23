@@ -129,6 +129,12 @@ details .inner{display:flex;flex-direction:column;gap:16px;padding-bottom:16px}
       <div class="hint" id="carrierHint" hidden></div>
     </div>
 
+    <fieldset id="howBox" class="field-group" hidden style="border:0;padding:0;margin:0;min-width:0">
+      <legend class="lbl" style="padding:0 0 6px">How to hide it</legend>
+      <label class="check"><input type="radio" name="how" id="howPixel" checked><div><b>Inside the picture itself (recommended)</b><span>The data goes into the picture's pixels. No extra bytes at the end, no tag, and it survives renaming and lossless re-saves as PNG. Saved as a PNG that looks the same.</span></div></label>
+      <label class="check"><input type="radio" name="how" id="howAttach"><div><b>Attach to the end of the file</b><span>Keeps your original picture exactly as it is. The file grows, and editing or re-saving the picture erases the data.</span></div></label>
+    </fieldset>
+
     <div class="field-group">
       <label class="lbl" for="msg">Step 2. Secret text <span class="opt">(optional)</span></label>
       <textarea class="input" id="msg" placeholder="Type or paste the message to hide"></textarea>
@@ -213,7 +219,7 @@ details .inner{display:flex;flex-direction:column;gap:16px;padding-bottom:16px}
     </div>
   </section>
 
-  <p class="foot">AES-256-GCM with a key made from your password by PBKDF2-SHA-256 (600,000 rounds). Your data is compressed first and checked after encrypting. The saved file keeps its original name and contains no readable tag or marker. The data is encrypted, not invisible: the file grows, and a careful scan can notice the extra bytes. A lost password cannot be recovered.</p>
+  <p class="foot">AES-256-GCM with a key made from your password by PBKDF2-SHA-256 (600,000 rounds). Your data is compressed first and checked after encrypting. The saved file keeps its original name and contains no readable tag or marker. In picture mode the data sits inside the pixels, so nothing is added to the end of the file. The data is encrypted, not invisible: a careful statistical scan of the pixels may still notice it. A lost password cannot be recovered.</p>
   <p class="foot copy">&copy; <span id="year">2026</span> Universal File Data Hider Pro. All rights reserved.</p>
 </div>
 
@@ -457,6 +463,8 @@ async function pickCarrier(file){
   state.carrier=file;state.result=null;hideEl($("hideResult"));hideEl($("hideStatus"));
   setDrop("carrierDrop",file.name+" · "+fmt(file.size));
   const hint=$("carrierHint");hint.hidden=true;
+  const isImg=pixelOK&&(/^image\/(png|jpeg|webp|bmp)$/.test(file.type)||/\.(png|jpe?g|webp|bmp)$/i.test(file.name));
+  $("howBox").hidden=!isImg;if(isImg)$("howPixel").checked=true;
   try{
     const info=await inspect(file);
     if(info&&state.carrier===file){hint.hidden=false;hint.textContent="This file already holds hidden data. New data is added after it, and extraction reads the newest block."}
@@ -481,6 +489,147 @@ function validateHide(){
   return null;
 }
 const ITER5=600000;
+const pixelOK=typeof createImageBitmap==="function"&&hasStreams;
+const isPng=b=>b.length>=8&&b[0]===0x89&&b[1]===0x50&&b[2]===0x4e&&b[3]===0x47;
+const PIX_HDR=256; /* header bits: salt 16 + iv 12 + length 4 bytes */
+
+/* ---------- PNG reader and writer (8-bit RGB or RGBA, no interlace) ---------- */
+async function inflateBlobs(parts){
+  return new Uint8Array(await new Response(new Blob(parts).stream().pipeThrough(new DecompressionStream("deflate"))).arrayBuffer());
+}
+async function decodePng(buf){
+  const dv=new DataView(buf.buffer,buf.byteOffset,buf.byteLength);
+  let o=8,w=0,h=0,bd=0,ct=0,il=0;const idat=[];
+  while(o+8<=buf.length){
+    const len=dv.getUint32(o),type=String.fromCharCode(buf[o+4],buf[o+5],buf[o+6],buf[o+7]);
+    if(type==="IHDR"){w=dv.getUint32(o+8);h=dv.getUint32(o+12);bd=buf[o+16];ct=buf[o+17];il=buf[o+20]}
+    else if(type==="IDAT")idat.push(buf.subarray(o+8,o+8+len));
+    else if(type==="IEND")break;
+    o+=12+len;
+  }
+  if(bd!==8||(ct!==2&&ct!==6)||il!==0||!w||!h)throw new Error("unsupported png");
+  const bpp=ct===2?3:4,stride=w*bpp,raw=await inflateBlobs(idat);
+  if(raw.length<h*(stride+1))throw new Error("short png");
+  const out=new Uint8Array(w*h*4);
+  let prev=new Uint8Array(stride),cur=new Uint8Array(stride);
+  for(let y=0;y<h;y++){
+    const ro=y*(stride+1),ft=raw[ro];
+    for(let i=0;i<stride;i++){
+      const x=raw[ro+1+i],a=i>=bpp?cur[i-bpp]:0,b=prev[i],c=i>=bpp?prev[i-bpp]:0;
+      let v;
+      switch(ft){
+        case 0:v=x;break;case 1:v=x+a;break;case 2:v=x+b;break;case 3:v=x+((a+b)>>1);break;
+        case 4:{const q=a+b-c,pa=Math.abs(q-a),pb=Math.abs(q-b),pc=Math.abs(q-c);v=x+((pa<=pb&&pa<=pc)?a:(pb<=pc?b:c));break}
+        default:throw new Error("bad filter");
+      }
+      cur[i]=v&255;
+    }
+    for(let x=0;x<w;x++){const d=(y*w+x)*4,sx=x*bpp;out[d]=cur[sx];out[d+1]=cur[sx+1];out[d+2]=cur[sx+2];out[d+3]=bpp===4?cur[sx+3]:255}
+    const t=prev;prev=cur;cur=t;
+  }
+  return {w,h,data:out};
+}
+async function encodePng(w,h,data){
+  let opaque=true;for(let i=3;i<data.length;i+=4)if(data[i]!==255){opaque=false;break}
+  const bpp=opaque?3:4,stride=w*bpp,raw=new Uint8Array(h*(stride+1));
+  for(let y=0;y<h;y++){
+    const ro=y*(stride+1),so=y*w*4;raw[ro]=1;
+    for(let x=0;x<w;x++)for(let c=0;c<bpp;c++)raw[ro+1+x*bpp+c]=(data[so+x*4+c]-(x>0?data[so+(x-1)*4+c]:0))&255;
+  }
+  const z=await pipe(raw,new CompressionStream("deflate"));
+  const chunk=(type,body)=>{
+    const t=new Uint8Array(4+body.length);t.set(enc.encode(type));t.set(body,4);
+    const o=new Uint8Array(12+body.length),dv=new DataView(o.buffer);
+    dv.setUint32(0,body.length);o.set(t,4);dv.setUint32(8+body.length,crc32(t));return o;
+  };
+  const ihdr=new Uint8Array(13),iv=new DataView(ihdr.buffer);iv.setUint32(0,w);iv.setUint32(4,h);ihdr[8]=8;ihdr[9]=opaque?2:6;
+  return new Blob([new Uint8Array([0x89,0x50,0x4e,0x47,0x0d,0x0a,0x1a,0x0a]),chunk("IHDR",ihdr),chunk("IDAT",z),chunk("IEND",new Uint8Array(0))],{type:"image/png"});
+}
+async function decodeImage(file){
+  const buf=new Uint8Array(await file.arrayBuffer());
+  if(isPng(buf)){try{return await decodePng(buf)}catch(_){}}
+  let bmp;
+  try{bmp=await createImageBitmap(file,{colorSpaceConversion:"none",premultiplyAlpha:"none"})}catch(_){bmp=await createImageBitmap(file)}
+  const c=document.createElement("canvas");c.width=bmp.width;c.height=bmp.height;
+  const ctx=c.getContext("2d",{willReadFrequently:true});ctx.drawImage(bmp,0,0);
+  const id=ctx.getImageData(0,0,c.width,c.height);
+  return {w:c.width,h:c.height,data:new Uint8Array(id.data.buffer.slice(0))};
+}
+
+/* ---------- hiding inside pixels ---------- */
+async function deriveKeyPos(password,salt,iterations){
+  const pw=enc.encode(password.normalize("NFKC"));
+  const km=await crypto.subtle.importKey("raw",pw,"PBKDF2",false,["deriveBits"]);pw.fill(0);
+  const bits=new Uint8Array(await crypto.subtle.deriveBits({name:"PBKDF2",salt,iterations,hash:"SHA-256"},km,320));
+  const key=await crypto.subtle.importKey("raw",bits.slice(0,32),"AES-GCM",false,["encrypt","decrypt"]);
+  return {key,bits};
+}
+function pixelPlan(bits,M2){
+  const dv=new DataView(bits.buffer,bits.byteOffset,bits.byteLength);
+  const start=dv.getUint32(32)%M2;let step=1+(dv.getUint32(36)%Math.max(M2-1,1));
+  const gcd=(a,b)=>{while(b){const t=a%b;a=b;b=t}return a};
+  while(gcd(step,M2)!==1){step++;if(step>=M2)step=1}
+  return {start,step};
+}
+const pxIdx=q=>((q/3)|0)*4+q%3;
+function putHeader(d,hdr){for(let i=0;i<32;i++)for(let k=0;k<8;k++){const ix=pxIdx(i*8+k);d[ix]=(d[ix]&254)|((hdr[i]>>(7-k))&1)}}
+function getHeader(d){const o=new Uint8Array(32);for(let i=0;i<32;i++){let v=0;for(let k=0;k<8;k++)v=(v<<1)|(d[pxIdx(i*8+k)]&1);o[i]=v}return o}
+function putPayload(d,M2,plan,bytes){
+  let pos=plan.start;
+  for(let i=0;i<bytes.length;i++){const v=bytes[i];for(let k=7;k>=0;k--){const ix=pxIdx(PIX_HDR+pos);d[ix]=(d[ix]&254)|((v>>k)&1);pos+=plan.step;if(pos>=M2)pos-=M2}}
+}
+function getPayload(d,M2,plan,n){
+  const out=new Uint8Array(n);let pos=plan.start;
+  for(let i=0;i<n;i++){let v=0;for(let k=0;k<8;k++){v=(v<<1)|(d[pxIdx(PIX_HDR+pos)]&1);pos+=plan.step;if(pos>=M2)pos-=M2}out[i]=v}
+  return out;
+}
+async function sealPixel(carrier,pwd,real,progress){
+  const junk=[];
+  try{
+    progress("Reading the picture...");await tick();
+    let img;try{img=await decodeImage(carrier)}catch(_){throw new Error("Your browser could not read this picture. Choose the attach option instead.")}
+    const M=img.w*img.h*3,M2=M-PIX_HDR;
+    let body=real,gz=0;
+    const z=await pipe(real,new CompressionStream("gzip"));if(z.length<real.length){body=z;gz=F_GZ;junk.push(z)}
+    const plain=new Uint8Array(body.length+1);plain[0]=gz;plain.set(body,1);junk.push(plain);
+    const maxBytes=Math.floor(M2/8);
+    if(plain.length+16>maxBytes)throw new Error("This picture is too small. It can hold about "+fmt(Math.max(maxBytes-17,0))+" and you are hiding "+fmt(plain.length)+". Use a bigger picture or the attach option.");
+    progress("Deriving key ("+ITER5.toLocaleString()+" rounds) and encrypting...");await tick();
+    const salt=crypto.getRandomValues(new Uint8Array(16)),iv=crypto.getRandomValues(new Uint8Array(12));
+    const {key,bits}=await deriveKeyPos(pwd,salt,ITER5);
+    const c=new Uint8Array(await crypto.subtle.encrypt({name:"AES-GCM",iv},key,plain));
+    const hdr=new Uint8Array(32);hdr.set(salt,0);hdr.set(iv,16);
+    const lenX=(c.length^new DataView(salt.buffer).getUint32(0))>>>0;new DataView(hdr.buffer).setUint32(28,lenX);
+    const plan=pixelPlan(bits,M2);
+    progress("Writing into the picture...");await tick();
+    putHeader(img.data,hdr);putPayload(img.data,M2,plan,c);
+    const png=await encodePng(img.w,img.h,img.data);
+    progress("Verifying...");await tick();
+    const back=await decodePng(new Uint8Array(await png.arrayBuffer()));
+    const h2=getHeader(back.data),c2=getPayload(back.data,M2,plan,c.length);
+    let same=eq(h2,hdr)&&eq(c2,c);
+    if(same){const p2=new Uint8Array(await crypto.subtle.decrypt({name:"AES-GCM",iv},key,c2));same=p2.length===plain.length;p2.fill(0)}
+    if(!same)throw new Error("Self-check failed. Nothing was saved.");
+    const stem=safeName(carrier.name).replace(/\.[^.]*$/,"")||"picture";
+    return {blob:png,gz,name:stem+".png"};
+  }finally{junk.forEach(b=>b.fill(0))}
+}
+async function tryPixel(file,pwd){
+  const head=new Uint8Array(await file.slice(0,8).arrayBuffer());
+  if(!isPng(head)||file.size>300*1024*1024)return null;
+  let img;try{img=await decodeImage(file)}catch(_){return null}
+  const M=img.w*img.h*3,M2=M-PIX_HDR;if(M2<8*45)return null;
+  const hdr=getHeader(img.data),salt=hdr.subarray(0,16);
+  const len=(new DataView(hdr.buffer).getUint32(28)^new DataView(hdr.buffer).getUint32(0))>>>0;
+  if(len<17||len*8>M2)return null;
+  const {key,bits}=await deriveKeyPos(pwd,salt.slice(),ITER5);
+  const c=getPayload(img.data,M2,pixelPlan(bits,M2),len);
+  let plain;
+  try{plain=new Uint8Array(await crypto.subtle.decrypt({name:"AES-GCM",iv:hdr.slice(16,28)},key,c))}catch(_){return null}
+  let body=plain.subarray(1);
+  if(plain[0]&F_GZ)body=await pipe(body,new DecompressionStream("gzip"));
+  return parsePayload(body);
+}
 /* carrier | salt | iv | cipher | length. No marker anywhere; the length is XORed with the cipher's last 8 bytes so it looks random. */
 async function sealTagless(carrier,pwd,real,progress){
   const junk=[];
@@ -513,8 +662,9 @@ async function hideData(){
     const files=[];
     for(const f of state.secrets){const d=new Uint8Array(await f.arrayBuffer());files.push({name:f.name,type:f.type,data:d});wipeList.push(d)}
     const real=buildPayload($("msg").value,files);wipeList.push(real);
-    const sealed=await sealTagless(carrier,pwd,real,m=>say(st,m));
-    state.result={blob:sealed.blob,name:safeName(carrier.name)};
+    const pixel=!$("howBox").hidden&&$("howPixel").checked;
+    const sealed=pixel?await sealPixel(carrier,pwd,real,m=>say(st,m)):await sealTagless(carrier,pwd,real,m=>say(st,m));
+    state.result={blob:sealed.blob,name:pixel?sealed.name:safeName(carrier.name),pixel};
     hideEl(st);
     renderHideResult(carrier,real.length,sealed.gz);
   }catch(e){
@@ -530,7 +680,7 @@ function renderHideResult(carrier,rawSize,flags){
   const on=[];
   if(flags&F_KEY)on.push("key file");if(flags&F_DECOY)on.push("decoy added");if(flags&F_PAD)on.push("size hidden");if(flags&F_GZ)on.push("compressed");
   box.replaceChildren(
-    h("div",{class:"note ok"},"Done and verified. "+fmt(rawSize)+" hidden inside "+carrier.name+". Output is "+fmt(r.blob.size)+(on.length?" ("+on.join(", ")+")":"")+"."),
+    h("div",{class:"note ok"},r.pixel?"Done and verified. "+fmt(rawSize)+" hidden in the pixels of "+carrier.name+". Saved as "+r.name+" ("+fmt(r.blob.size)+"). The picture looks the same.":"Done and verified. "+fmt(rawSize)+" hidden inside "+carrier.name+". Output is "+fmt(r.blob.size)+(on.length?" ("+on.join(", ")+")":"")+"."),
     h("div",{class:"row"},
       h("button",{class:"btn",type:"button",onclick:()=>saveFile(r.name,r.blob,note)},"Save "+r.name),
       h("button",{class:"btn ghost",type:"button",onclick:async()=>{
@@ -539,7 +689,7 @@ function renderHideResult(carrier,rawSize,flags){
       }},"Save as ZIP for sharing")),
     h("div",{class:"note warn"},"Sharing by WhatsApp, Telegram, Instagram or email? Do not send it as a photo or video. Those apps recompress pictures and videos and destroy the hidden data. Send the ZIP, or choose Document or File when attaching."),
     note,hash,
-    h("div",{class:"hint"},"The saved file keeps the same name as your original, so nothing about the name gives it away. If your device already has a file with that name it may add (1); keep track of which copy holds the secret. Open the saved file once to confirm it still looks right. Keep the password"+(flags&F_KEY?" and the key file":"")+" safe: there is no recovery.")
+    h("div",{class:"hint"},"The saved file keeps the same name as your original (in picture mode a JPG becomes a PNG with the same name), so nothing about the name gives it away. If your device already has a file with that name it may add (1); keep track of which copy holds the secret. Open the saved file once to confirm it still looks right. Keep the password"+(flags&F_KEY?" and the key file":"")+" safe: there is no recovery.")
   );
   if(r.blob.size<200*1024*1024)sha256Hex(r.blob).then(x=>hash.textContent="SHA-256 "+x).catch(()=>{});
   if(!dl&&window.claude)say(note,"Saving is not available in this view. Open the artifact in claude.ai to save.","warn");
@@ -595,7 +745,7 @@ async function openTagless(pwd,st){
   for(const ent of ents.slice(0,5)){try{list.push(await zipFile(state.xfile,ent))}catch(_){}}
   for(const f of list){
     say(st,"Deriving key ("+ITER5.toLocaleString()+" rounds)...");await tick();
-    const got=await tryTagless(f,pwd);
+    const got=await tryTagless(f,pwd)||await tryPixel(f,pwd);
     if(got)return got;
   }
   return null;
@@ -720,7 +870,7 @@ function wipe(){
   ["pwd","pwd2","xpwd"].forEach(id=>$(id).type="password");$("togglePwd").textContent="Show";$("toggleXPwd").textContent="Show";
   ["carrierDrop","xDrop","xKeyDrop"].forEach(id=>setDrop(id,null));
   renderSecrets();$("xKeyBox").hidden=true;
-  ["hideResult","hideStatus","xResult","xStatus","xScan","carrierHint","xRebuild"].forEach(id=>hideEl($(id)));
+  ["hideResult","hideStatus","xResult","xStatus","xScan","carrierHint","xRebuild","howBox"].forEach(id=>hideEl($(id)));
   $("xMsg").textContent="";$("xFiles").replaceChildren();
   $("meter").dataset.lv=0;$("meterLabel").textContent="Enter a password";
 }
